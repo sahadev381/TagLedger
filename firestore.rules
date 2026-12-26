@@ -1,0 +1,1695 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Identity & Validation Primitives ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'nirsana3854@gmail.com';
+    }
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+    function isOptTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+    function isOptNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'department', 'role', 'rolePreset', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 160)
+        && isStr(data.displayName, 1, 100)
+        && isOptStr(data, 'photoURL', 500)
+        && isOptStr(data, 'department', 64)
+        && data.role in ['staff', 'admin']
+        && (!('rolePreset' in data) || data.rolePreset in ['owner', 'storekeeper', 'tech', 'sales', 'accountant'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 160)
+        && isStr(data.grantedBy, 1, 128)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidLocation(data) {
+      return data.keys().hasAll(['name', 'code', 'type', 'address', 'workspaceId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'code', 'type', 'address', 'lat', 'lng', 'minStockDefault', 'workspaceId', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 1, 80)
+        && isStr(data.code, 2, 16) && data.code.matches('^[A-Z0-9\\-]+$')
+        && data.type in ['warehouse', 'office', 'lab', 'closet', 'remote', 'van', 'pop']
+        && isStr(data.address, 0, 160)
+        && isOptNumber(data, 'lat', -90, 90)
+        && isOptNumber(data, 'lng', -180, 180)
+        && isOptNumber(data, 'minStockDefault', 0, 100000)
+        && data.workspaceId == 'default'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll([
+          'assetTag', 'qrPayload', 'name', 'category', 'manufacturer', 'model',
+          'serialNumber', 'isSerialized', 'quantity', 'status', 'locationId',
+          'locationName', 'assignedTo', 'condition', 'warrantyEnd', 'notes',
+          'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'assetTag', 'qrPayload', 'name', 'category', 'manufacturer', 'model',
+          'serialNumber', 'secondarySerial', 'macAddress', 'gponSn', 'ponPort',
+          'subscriberId', 'subscriberName', 'subscriberPhone', 'unitType', 'cpeStage',
+          'manufactureDate', 'binAddress', 'ipAddress', 'vlanId', 'signalRxDbm',
+          'signalTxDbm', 'signalHistory', 'isSubContractor', 'subContractorName',
+          'accessoriesChecked', 'firmwareVersion', 'hwRevision', 'quarantined',
+          'quarantineReason', 'leadTimeDays', 'hsCode', 'dutyPct',
+          'disconnectedAtIso', 'unitsPerCarton', 'arcCount', 'calibrationDueDate',
+          'isSerialized', 'quantity', 'status', 'locationId',
+          'locationName', 'assignedTo', 'condition', 'warrantyEnd', 'expectedReturnDate',
+          'minStock', 'reservedFor', 'reservedUntil', 'isTradeIn', 'buybackCostNote',
+          'tradeInIdNote', 'photoEvidenceUrl', 'notes', 'workspaceId', 'createdBy',
+          'lastAuditedAt', 'lastMovementAt', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.assetTag, 2, 32) && data.assetTag.matches('^[A-Z0-9\\-]+$')
+        && isStr(data.qrPayload, 2, 128)
+        && isStr(data.name, 1, 120)
+        && data.category in ['laptop', 'monitor', 'network', 'peripheral', 'accessory', 'tool', 'fiber', 'cpe', 'ups', 'other']
+        && isStr(data.manufacturer, 0, 64)
+        && isStr(data.model, 0, 80)
+        && isStr(data.serialNumber, 0, 64)
+        && isOptStr(data, 'secondarySerial', 64)
+        && isOptStr(data, 'macAddress', 32)
+        && isOptStr(data, 'gponSn', 40)
+        && isOptStr(data, 'ponPort', 48)
+        && isOptStr(data, 'subscriberId', 48)
+        && isOptStr(data, 'subscriberName', 80)
+        && isOptStr(data, 'subscriberPhone', 32)
+        && (!('unitType' in data) || data.unitType in ['pcs', 'meters', 'box', 'roll'])
+        && (!('cpeStage' in data) || data.cpeStage in ['new', 'deployed', 'needs_testing', 'refurbished', 'scrap'])
+        && isOptStr(data, 'manufactureDate', 20)
+        && isOptStr(data, 'binAddress', 48)
+        && isOptStr(data, 'ipAddress', 48)
+        && isOptStr(data, 'vlanId', 24)
+        && isOptNumber(data, 'signalRxDbm', -60, 20)
+        && isOptNumber(data, 'signalTxDbm', -40, 20)
+        && (!('signalHistory' in data) || (data.signalHistory is list && data.signalHistory.size() <= 20))
+        && (!('isSubContractor' in data) || data.isSubContractor is bool)
+        && isOptStr(data, 'subContractorName', 80)
+        && (!('accessoriesChecked' in data) || (data.accessoriesChecked is list && data.accessoriesChecked.size() <= 10))
+        && isOptStr(data, 'firmwareVersion', 40)
+        && isOptStr(data, 'hwRevision', 32)
+        && (!('quarantined' in data) || data.quarantined is bool)
+        && isOptStr(data, 'quarantineReason', 200)
+        && isOptNumber(data, 'leadTimeDays', 0, 365)
+        && isOptStr(data, 'hsCode', 32)
+        && isOptNumber(data, 'dutyPct', 0, 200)
+        && isOptStr(data, 'disconnectedAtIso', 40)
+        && isOptNumber(data, 'unitsPerCarton', 1, 10000)
+        && isOptNumber(data, 'arcCount', 0, 1000000)
+        && isOptStr(data, 'calibrationDueDate', 20)
+        && data.isSerialized is bool
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 100000
+        && data.status in ['available', 'assigned', 'in_transit', 'maintenance', 'retired', 'missing']
+        && isValidId(data.locationId)
+        && isStr(data.locationName, 1, 80)
+        && isStr(data.assignedTo, 0, 80)
+        && data.condition in ['new', 'good', 'fair', 'damaged']
+        && isStr(data.warrantyEnd, 0, 20)
+        && isOptStr(data, 'expectedReturnDate', 20)
+        && isOptNumber(data, 'minStock', 0, 100000)
+        && isOptStr(data, 'reservedFor', 80)
+        && isOptStr(data, 'reservedUntil', 20)
+        && (!('isTradeIn' in data) || data.isTradeIn is bool)
+        && isOptStr(data, 'buybackCostNote', 48)
+        && isOptStr(data, 'tradeInIdNote', 80)
+        && isOptStr(data, 'photoEvidenceUrl', 140000)
+        && isStr(data.notes, 0, 500)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && isOptTimestamp(data, 'lastAuditedAt')
+        && isOptTimestamp(data, 'lastMovementAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssetFinancial(data) {
+      return data.keys().hasAll(['assetId', 'unitCost', 'currency', 'vendor', 'poNumber', 'purchaseDate', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'assetId', 'unitCost', 'landedCostExtra', 'retailPrice', 'dealerPrice', 'corporatePrice',
+          'currency', 'vendor', 'poNumber', 'purchaseDate', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.assetId)
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 10000000
+        && isOptNumber(data, 'landedCostExtra', 0, 10000000)
+        && isOptNumber(data, 'retailPrice', 0, 10000000)
+        && isOptNumber(data, 'dealerPrice', 0, 10000000)
+        && isOptNumber(data, 'corporatePrice', 0, 10000000)
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.vendor, 0, 80)
+        && isStr(data.poNumber, 0, 48)
+        && isStr(data.purchaseDate, 0, 20)
+        && isStr(data.updatedBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMovement(data) {
+      return data.keys().hasAll([
+          'assetId', 'assetTag', 'type', 'quantityDelta', 'fromLocationId', 'fromLocationName',
+          'toLocationId', 'toLocationName', 'custodianName', 'referenceNo', 'serialNumber',
+          'notes', 'batchId', 'workspaceId', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'assetId', 'assetTag', 'type', 'quantityDelta', 'fromLocationId', 'fromLocationName',
+          'toLocationId', 'toLocationName', 'custodianName', 'referenceNo', 'serialNumber',
+          'notes', 'batchId', 'workspaceId', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && isValidId(data.assetId)
+        && isStr(data.assetTag, 2, 32)
+        && data.type in ['grn', 'issue', 'return', 'transfer', 'maintenance', 'audit', 'adjustment', 'retire']
+        && data.quantityDelta is number && data.quantityDelta >= -100000 && data.quantityDelta <= 100000
+        && isStr(data.fromLocationId, 0, 128)
+        && isStr(data.fromLocationName, 0, 80)
+        && isStr(data.toLocationId, 0, 128)
+        && isStr(data.toLocationName, 0, 80)
+        && isStr(data.custodianName, 0, 80)
+        && isStr(data.referenceNo, 2, 40)
+        && isStr(data.serialNumber, 0, 64)
+        && isStr(data.notes, 0, 400)
+        && isStr(data.batchId, 0, 64)
+        && data.workspaceId == 'default'
+        && isStr(data.actorUid, 1, 128)
+        && isStr(data.actorName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdjustmentRequest(data) {
+      return data.keys().hasAll([
+          'assetId', 'assetTag', 'requestType', 'reason', 'proposedQtyDelta',
+          'proposedStatus', 'status', 'requestedBy', 'requestedByName',
+          'reviewNote', 'workspaceId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'assetId', 'assetTag', 'requestType', 'reason', 'proposedQtyDelta',
+          'proposedStatus', 'status', 'requestedBy', 'requestedByName',
+          'reviewedBy', 'reviewedAt', 'reviewNote', 'workspaceId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.assetId)
+        && isStr(data.assetTag, 2, 32)
+        && data.requestType in ['quantity_adjustment', 'discrepancy', 'retire_asset']
+        && isStr(data.reason, 3, 400)
+        && data.proposedQtyDelta is number && data.proposedQtyDelta >= -100000 && data.proposedQtyDelta <= 100000
+        && data.proposedStatus in ['unchanged', 'available', 'missing', 'maintenance', 'retired']
+        && data.status in ['pending', 'approved', 'rejected']
+        && isStr(data.requestedBy, 1, 128)
+        && isStr(data.requestedByName, 1, 100)
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptTimestamp(data, 'reviewedAt')
+        && isStr(data.reviewNote, 0, 300)
+        && data.workspaceId == 'default'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditSession(data) {
+      return data.keys().hasAll([
+          'name', 'locationId', 'locationName', 'status', 'expectedCount',
+          'scannedCount', 'discrepancyCount', 'workspaceId', 'startedBy',
+          'startedByName', 'startedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'locationId', 'locationName', 'status', 'expectedCount',
+          'scannedCount', 'discrepancyCount', 'workspaceId', 'startedBy',
+          'startedByName', 'startedAt', 'completedAt', 'updatedAt'
+        ])
+        && isStr(data.name, 2, 100)
+        && isValidId(data.locationId)
+        && isStr(data.locationName, 1, 80)
+        && data.status in ['in_progress', 'completed']
+        && data.expectedCount is number && data.expectedCount >= 0 && data.expectedCount <= 100000
+        && data.scannedCount is number && data.scannedCount >= 0 && data.scannedCount <= 100000
+        && data.discrepancyCount is number && data.discrepancyCount >= 0 && data.discrepancyCount <= 100000
+        && data.workspaceId == 'default'
+        && isStr(data.startedBy, 1, 128)
+        && isStr(data.startedByName, 1, 100)
+        && data.startedAt is timestamp
+        && isOptTimestamp(data, 'completedAt')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeedSentinel(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'seededAt'])
+        && data.seeded is bool
+        && isStr(data.seededBy, 1, 128)
+        && data.seededAt is timestamp;
+    }
+
+    function isValidServiceTicket(data) {
+      return data.keys().hasAll([
+          'ticketNo', 'assetId', 'assetTag', 'assetName', 'customerName', 'customerPhone',
+          'subscriberId', 'faultDescription', 'distributorName', 'replacementTag', 'status',
+          'underWarranty', 'workspaceId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketNo', 'assetId', 'assetTag', 'assetName', 'customerName', 'customerPhone',
+          'subscriberId', 'faultDescription', 'distributorName', 'replacementTag', 'status',
+          'underWarranty', 'partsUsed', 'laborCharge', 'photoEvidenceUrl',
+          'loanerAssetId', 'loanerAssetTag', 'loanerReturned', 'tokenNo',
+          'workspaceId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.ticketNo, 2, 32)
+        && isValidId(data.assetId)
+        && isStr(data.assetTag, 2, 32)
+        && isStr(data.assetName, 1, 120)
+        && isStr(data.customerName, 0, 80)
+        && isStr(data.customerPhone, 0, 32)
+        && isStr(data.subscriberId, 0, 48)
+        && isStr(data.faultDescription, 2, 400)
+        && isStr(data.distributorName, 0, 80)
+        && isStr(data.replacementTag, 0, 32)
+        && data.status in ['received', 'sent_to_distributor', 'repaired', 'replaced', 'returned']
+        && data.underWarranty is bool
+        && (!('partsUsed' in data) || (data.partsUsed is list && data.partsUsed.size() <= 20))
+        && isOptNumber(data, 'laborCharge', 0, 1000000)
+        && isOptStr(data, 'photoEvidenceUrl', 140000)
+        && isOptStr(data, 'loanerAssetId', 128)
+        && isOptStr(data, 'loanerAssetTag', 32)
+        && (!('loanerReturned' in data) || data.loanerReturned is bool)
+        && isOptStr(data, 'tokenNo', 24)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBundleKit(data) {
+      return data.keys().hasAll(['name', 'kitType', 'description', 'items', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'kitType', 'description', 'items', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 2, 100)
+        && data.kitType in ['ftth_install', 'pc_build', 'cctv_pack', 'other']
+        && isStr(data.description, 0, 240)
+        && data.items is list && data.items.size() <= 30
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommercialOrder(data) {
+      return data.keys().hasAll([
+          'docNo', 'docType', 'partyName', 'partyPhone', 'currency', 'vatRate',
+          'subtotal', 'totalAmount', 'status', 'notes', 'items', 'workspaceId',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'docNo', 'docType', 'partyName', 'partyPhone', 'currency', 'vatRate',
+          'subtotal', 'totalAmount', 'status', 'paymentMethod', 'paidAmount',
+          'freightCostTotal', 'customsDocRef', 'batchGroup', 'notes', 'items',
+          'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.docNo, 2, 32)
+        && data.docType in ['quote', 'po']
+        && isStr(data.partyName, 1, 100)
+        && isStr(data.partyPhone, 0, 32)
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.vatRate is number && data.vatRate >= 0 && data.vatRate <= 50
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.status in ['draft', 'approved', 'dispatched', 'received', 'cancelled']
+        && (!('paymentMethod' in data) || data.paymentMethod in ['cash', 'esewa_khalti', 'bank', 'credit'])
+        && isOptNumber(data, 'paidAmount', 0, 100000000)
+        && isOptNumber(data, 'freightCostTotal', 0, 10000000)
+        && isOptStr(data, 'customsDocRef', 120)
+        && isOptStr(data, 'batchGroup', 64)
+        && isStr(data.notes, 0, 400)
+        && data.items is list && data.items.size() <= 40
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpliceLog(data) {
+      return data.keys().hasAll([
+          'closureCode', 'locationName', 'splitterRatio', 'coreColors', 'ponPort',
+          'lossDbm', 'notes', 'workspaceId', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'closureCode', 'locationName', 'splitterRatio', 'coreColors', 'ponPort',
+          'lossDbm', 'lat', 'lng', 'notes', 'workspaceId', 'createdBy', 'createdByName',
+          'createdAt', 'updatedAt'
+        ])
+        && isStr(data.closureCode, 2, 40)
+        && isStr(data.locationName, 1, 100)
+        && data.splitterRatio in ['1:4', '1:8', '1:16', '1:32', 'none']
+        && isStr(data.coreColors, 0, 160)
+        && isStr(data.ponPort, 0, 48)
+        && data.lossDbm is number && data.lossDbm >= -60 && data.lossDbm <= 40
+        && isOptNumber(data, 'lat', -90, 90)
+        && isOptNumber(data, 'lng', -180, 180)
+        && isStr(data.notes, 0, 400)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && isStr(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMaintenanceTask(data) {
+      return data.keys().hasAll([
+          'title', 'siteName', 'taskType', 'intervalDays', 'nextDueDate',
+          'lastDoneDate', 'assignee', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'siteName', 'taskType', 'intervalDays', 'nextDueDate',
+          'lastDoneDate', 'assignee', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.title, 2, 100)
+        && isStr(data.siteName, 1, 80)
+        && data.taskType in ['generator_fuel', 'battery_load', 'tower_tightening', 'ac_filter', 'ups_check', 'other']
+        && data.intervalDays is number && data.intervalDays >= 1 && data.intervalDays <= 730
+        && isStr(data.nextDueDate, 0, 20)
+        && isStr(data.lastDoneDate, 0, 20)
+        && isStr(data.assignee, 0, 80)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTechSettlement(data) {
+      return data.keys().hasAll([
+          'techName', 'shiftDate', 'ontsIssued', 'ontsReturned', 'fiberMetersUsed',
+          'cashCollected', 'currency', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'techName', 'shiftDate', 'ontsIssued', 'ontsReturned', 'fiberMetersUsed',
+          'cashCollected', 'currency', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.techName, 1, 80)
+        && isStr(data.shiftDate, 0, 20)
+        && data.ontsIssued is number && data.ontsIssued >= 0 && data.ontsIssued <= 1000
+        && data.ontsReturned is number && data.ontsReturned >= 0 && data.ontsReturned <= 1000
+        && data.fiberMetersUsed is number && data.fiberMetersUsed >= 0 && data.fiberMetersUsed <= 100000
+        && data.cashCollected is number && data.cashCollected >= 0 && data.cashCollected <= 10000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.status in ['open', 'settled']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreditLedgerEntry(data) {
+      return data.keys().hasAll([
+          'partyName', 'partyPhone', 'kind', 'referenceNo', 'totalAmount', 'paidAmount',
+          'currency', 'dueDate', 'status', 'payments', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'partyName', 'partyPhone', 'kind', 'referenceNo', 'totalAmount', 'paidAmount',
+          'currency', 'dueDate', 'monthsTotal', 'monthsPaid', 'status', 'payments', 'notes',
+          'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.partyName, 1, 100)
+        && isStr(data.partyPhone, 0, 32)
+        && data.kind in ['udharo', 'emi']
+        && isStr(data.referenceNo, 0, 48)
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.dueDate, 0, 20)
+        && isOptNumber(data, 'monthsTotal', 0, 120)
+        && isOptNumber(data, 'monthsPaid', 0, 120)
+        && data.status in ['open', 'partial', 'paid']
+        && data.payments is list && data.payments.size() <= 40
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashbookEntry(data) {
+      return data.keys().hasAll([
+          'entryDate', 'direction', 'method', 'amount', 'currency', 'category',
+          'referenceNo', 'notes', 'workspaceId', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'entryDate', 'direction', 'method', 'amount', 'currency', 'category',
+          'referenceNo', 'notes', 'workspaceId', 'createdBy', 'createdAt'
+        ])
+        && isStr(data.entryDate, 4, 20)
+        && data.direction in ['in', 'out']
+        && data.method in ['cash', 'esewa_khalti', 'bank', 'credit']
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.category, 1, 64)
+        && isStr(data.referenceNo, 0, 48)
+        && isStr(data.notes, 0, 240)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAmcContract(data) {
+      return data.keys().hasAll([
+          'clientName', 'clientPhone', 'coveredSerials', 'startDate', 'renewalDate',
+          'visitsIncluded', 'visitsUsed', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientName', 'clientPhone', 'coveredSerials', 'startDate', 'renewalDate',
+          'visitsIncluded', 'visitsUsed', 'contractValue', 'status', 'notes', 'workspaceId',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.clientName, 1, 100)
+        && isStr(data.clientPhone, 0, 32)
+        && data.coveredSerials is list && data.coveredSerials.size() <= 40
+        && isStr(data.startDate, 0, 20)
+        && isStr(data.renewalDate, 0, 20)
+        && data.visitsIncluded is number && data.visitsIncluded >= 0 && data.visitsIncluded <= 100
+        && data.visitsUsed is number && data.visitsUsed >= 0 && data.visitsUsed <= 100
+        && isOptNumber(data, 'contractValue', 0, 100000000)
+        && data.status in ['active', 'expiring', 'expired']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationThreshold(data) {
+      return data.keys().hasAll([
+          'assetId', 'assetTag', 'locationId', 'locationName', 'minQty', 'maxQty',
+          'workspaceId', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'assetId', 'assetTag', 'locationId', 'locationName', 'minQty', 'maxQty',
+          'workspaceId', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.assetId)
+        && isStr(data.assetTag, 2, 32)
+        && isValidId(data.locationId)
+        && isStr(data.locationName, 1, 80)
+        && data.minQty is number && data.minQty >= 0 && data.minQty <= 100000
+        && data.maxQty is number && data.maxQty >= 0 && data.maxQty <= 100000
+        && data.workspaceId == 'default'
+        && isStr(data.updatedBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Batch 3 Validation Blueprints ---
+    function isValidPublicWarranty(data) {
+      return data.keys().hasAll(['code', 'assetTag', 'name', 'serialMasked', 'warrantyEnd', 'status', 'entityName', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'assetTag', 'name', 'serialMasked', 'warrantyEnd', 'status', 'entityName', 'updatedAt'])
+        && isValidId(data.code)
+        && isStr(data.assetTag, 2, 32)
+        && isStr(data.name, 1, 120)
+        && isStr(data.serialMasked, 0, 40)
+        && isStr(data.warrantyEnd, 0, 20)
+        && data.status in ['available', 'assigned', 'in_transit', 'maintenance', 'retired', 'missing']
+        && isStr(data.entityName, 0, 100)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFiberPatch(data) {
+      return data.keys().hasAll(['odfRack', 'portLabel', 'feederCore', 'coreColor', 'dbBox', 'ponPort', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['odfRack', 'portLabel', 'feederCore', 'coreColor', 'dbBox', 'ponPort', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.odfRack, 1, 48)
+        && isStr(data.portLabel, 1, 32)
+        && isStr(data.feederCore, 1, 48)
+        && isStr(data.coreColor, 1, 32)
+        && isStr(data.dbBox, 1, 64)
+        && isStr(data.ponPort, 0, 48)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRouteCutSheet(data) {
+      return data.keys().hasAll(['sheetNo', 'subscriberId', 'subscriberName', 'techName', 'splitterBox', 'estMeters', 'poleIds', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['sheetNo', 'subscriberId', 'subscriberName', 'techName', 'splitterBox', 'estMeters', 'poleIds', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.sheetNo, 2, 32)
+        && isStr(data.subscriberId, 0, 48)
+        && isStr(data.subscriberName, 0, 80)
+        && isStr(data.techName, 0, 80)
+        && isStr(data.splitterBox, 0, 64)
+        && data.estMeters is number && data.estMeters >= 0 && data.estMeters <= 100000
+        && isStr(data.poleIds, 0, 240)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOutageIncident(data) {
+      return data.keys().hasAll(['title', 'siteName', 'slaTargetMinutes', 'startedAtIso', 'restoredAtIso', 'downtimeMinutes', 'breached', 'severity', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'siteName', 'slaTargetMinutes', 'startedAtIso', 'restoredAtIso', 'downtimeMinutes', 'breached', 'severity', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.title, 2, 120)
+        && isStr(data.siteName, 1, 80)
+        && data.slaTargetMinutes is number && data.slaTargetMinutes >= 1 && data.slaTargetMinutes <= 10080
+        && isStr(data.startedAtIso, 4, 40)
+        && isStr(data.restoredAtIso, 0, 40)
+        && data.downtimeMinutes is number && data.downtimeMinutes >= 0 && data.downtimeMinutes <= 1000000
+        && data.breached is bool
+        && data.severity in ['minor', 'major', 'critical']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromoCoupon(data) {
+      return data.keys().hasAll(['code', 'label', 'discountPct', 'flatAmount', 'marginFloorPct', 'categoryScope', 'boundSerial', 'expiresAt', 'active', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'label', 'discountPct', 'flatAmount', 'marginFloorPct', 'categoryScope', 'boundSerial', 'expiresAt', 'active', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.code, 2, 32)
+        && isStr(data.label, 1, 100)
+        && data.discountPct is number && data.discountPct >= 0 && data.discountPct <= 90
+        && data.flatAmount is number && data.flatAmount >= 0 && data.flatAmount <= 1000000
+        && data.marginFloorPct is number && data.marginFloorPct >= 0 && data.marginFloorPct <= 95
+        && isStr(data.categoryScope, 0, 32)
+        && isStr(data.boundSerial, 0, 64)
+        && isStr(data.expiresAt, 0, 20)
+        && data.active is bool
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLayawayBooking(data) {
+      return data.keys().hasAll(['bookingNo', 'customerName', 'customerPhone', 'assetId', 'assetTag', 'assetName', 'totalAmount', 'advancePaid', 'currency', 'expiresAt', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bookingNo', 'customerName', 'customerPhone', 'assetId', 'assetTag', 'assetName', 'totalAmount', 'advancePaid', 'currency', 'expiresAt', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.bookingNo, 2, 32)
+        && isStr(data.customerName, 1, 100)
+        && isStr(data.customerPhone, 0, 32)
+        && isStr(data.assetId, 0, 128)
+        && isStr(data.assetTag, 0, 32)
+        && isStr(data.assetName, 1, 120)
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.advancePaid is number && data.advancePaid >= 0 && data.advancePaid <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.expiresAt, 0, 20)
+        && data.status in ['active', 'completed', 'expired', 'cancelled']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourierClaim(data) {
+      return data.keys().hasAll(['claimNo', 'courierName', 'lrAwbNumber', 'assetTag', 'description', 'claimAmount', 'currency', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['claimNo', 'courierName', 'lrAwbNumber', 'assetTag', 'description', 'claimAmount', 'currency', 'status', 'photoEvidenceUrl', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.claimNo, 2, 32)
+        && isStr(data.courierName, 1, 80)
+        && isStr(data.lrAwbNumber, 1, 64)
+        && isStr(data.assetTag, 0, 32)
+        && isStr(data.description, 2, 400)
+        && data.claimAmount is number && data.claimAmount >= 0 && data.claimAmount <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.status in ['filed', 'under_review', 'approved', 'recovered', 'rejected']
+        && isOptStr(data, 'photoEvidenceUrl', 140000)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendorRfq(data) {
+      return data.keys().hasAll(['rfqNo', 'itemName', 'assetId', 'assetTag', 'qty', 'currency', 'quotes', 'winnerVendor', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['rfqNo', 'itemName', 'assetId', 'assetTag', 'qty', 'currency', 'quotes', 'winnerVendor', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.rfqNo, 2, 32)
+        && isStr(data.itemName, 1, 120)
+        && isStr(data.assetId, 0, 128)
+        && isStr(data.assetTag, 0, 32)
+        && data.qty is number && data.qty >= 1 && data.qty <= 100000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.quotes is list && data.quotes.size() <= 12
+        && isStr(data.winnerVendor, 0, 100)
+        && data.status in ['open', 'awarded', 'converted_po']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['name', 'vendor', 'subType', 'assignedTo', 'renewalDate', 'costAmount', 'currency', 'billingCycle', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'vendor', 'subType', 'assignedTo', 'renewalDate', 'costAmount', 'currency', 'billingCycle', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 1, 100)
+        && isStr(data.vendor, 0, 80)
+        && data.subType in ['license', 'domain_ssl', 'cloud_backup', 'firewall', 'isp_upstream', 'other']
+        && isStr(data.assignedTo, 0, 80)
+        && isStr(data.renewalDate, 0, 20)
+        && data.costAmount is number && data.costAmount >= 0 && data.costAmount <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.billingCycle in ['monthly', 'quarterly', 'annual']
+        && data.status in ['active', 'expiring', 'expired', 'cancelled']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaxEntity(data) {
+      return data.keys().hasAll(['name', 'shortCode', 'vatPanNo', 'invoicePrefix', 'address', 'phone', 'isDefault', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'shortCode', 'vatPanNo', 'invoicePrefix', 'address', 'phone', 'isDefault', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.name, 1, 100)
+        && isStr(data.shortCode, 2, 16)
+        && isStr(data.vatPanNo, 0, 32)
+        && isStr(data.invoicePrefix, 1, 16)
+        && isStr(data.address, 0, 160)
+        && isStr(data.phone, 0, 32)
+        && data.isDefault is bool
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChangeDiff(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'entityLabel', 'summary', 'beforeJson', 'afterJson', 'actorUid', 'actorName', 'workspaceId', 'createdAt'])
+        && data.keys().hasOnly(['entityType', 'entityId', 'entityLabel', 'summary', 'beforeJson', 'afterJson', 'actorUid', 'actorName', 'workspaceId', 'createdAt'])
+        && isStr(data.entityType, 1, 48)
+        && isStr(data.entityId, 1, 128)
+        && isStr(data.entityLabel, 1, 80)
+        && isStr(data.summary, 1, 200)
+        && isStr(data.beforeJson, 0, 2000)
+        && isStr(data.afterJson, 0, 2000)
+        && isStr(data.actorUid, 1, 128)
+        && isStr(data.actorName, 1, 100)
+        && data.workspaceId == 'default'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Batch 4 Validation Blueprints ---
+    function isValidPoleLease(data) {
+      return data.keys().hasAll(['zoneName', 'authority', 'poleCount', 'annualRent', 'currency', 'dueDate', 'status', 'feederRoute', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['zoneName', 'authority', 'poleCount', 'annualRent', 'currency', 'dueDate', 'status', 'feederRoute', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.zoneName, 1, 100)
+        && isStr(data.authority, 1, 100)
+        && data.poleCount is number && data.poleCount >= 0 && data.poleCount <= 100000
+        && data.annualRent is number && data.annualRent >= 0 && data.annualRent <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.dueDate, 0, 20)
+        && data.status in ['active', 'due_soon', 'overdue', 'paid']
+        && isStr(data.feederRoute, 0, 120)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTowerInspection(data) {
+      return data.keys().hasAll(['towerName', 'inspectedDate', 'inspector', 'mastTiltOk', 'guyWireOk', 'earthResistanceOhm', 'lightningArrestorOk', 'nextDueDate', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['towerName', 'inspectedDate', 'inspector', 'mastTiltOk', 'guyWireOk', 'earthResistanceOhm', 'lightningArrestorOk', 'nextDueDate', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.towerName, 1, 100)
+        && isStr(data.inspectedDate, 0, 20)
+        && isStr(data.inspector, 1, 80)
+        && data.mastTiltOk is bool
+        && data.guyWireOk is bool
+        && data.earthResistanceOhm is number && data.earthResistanceOhm >= 0 && data.earthResistanceOhm <= 1000
+        && data.lightningArrestorOk is bool
+        && isStr(data.nextDueDate, 0, 20)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUpsRuntimeLog(data) {
+      return data.keys().hasAll(['popName', 'batteryBankLabel', 'logDate', 'outageMinutes', 'actualBackupMinutes', 'voltageEnd', 'needsSwap', 'notes', 'workspaceId', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['popName', 'batteryBankLabel', 'logDate', 'outageMinutes', 'actualBackupMinutes', 'voltageEnd', 'needsSwap', 'notes', 'workspaceId', 'createdBy', 'createdAt'])
+        && isStr(data.popName, 1, 80)
+        && isStr(data.batteryBankLabel, 1, 80)
+        && isStr(data.logDate, 0, 20)
+        && data.outageMinutes is number && data.outageMinutes >= 0 && data.outageMinutes <= 10080
+        && data.actualBackupMinutes is number && data.actualBackupMinutes >= 0 && data.actualBackupMinutes <= 10080
+        && data.voltageEnd is number && data.voltageEnd >= 0 && data.voltageEnd <= 500
+        && data.needsSwap is bool
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFiberRemnant(data) {
+      return data.keys().hasAll(['coilCode', 'sourceDrumTag', 'cableType', 'metersLeft', 'locationName', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['coilCode', 'sourceDrumTag', 'cableType', 'metersLeft', 'locationName', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.coilCode, 2, 32)
+        && isStr(data.sourceDrumTag, 0, 32)
+        && isStr(data.cableType, 1, 64)
+        && data.metersLeft is number && data.metersLeft >= 0 && data.metersLeft <= 10000
+        && isStr(data.locationName, 1, 80)
+        && data.status in ['available', 'used']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerSpec(data) {
+      return data.keys().hasAll(['customerName', 'customerPhone', 'systemType', 'specSummary', 'upgradeHint', 'assetTags', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerName', 'customerPhone', 'systemType', 'specSummary', 'upgradeHint', 'assetTags', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.customerName, 1, 100)
+        && isStr(data.customerPhone, 0, 32)
+        && data.systemType in ['pc_build', 'cctv', 'network', 'server', 'other']
+        && isStr(data.specSummary, 2, 600)
+        && isStr(data.upgradeHint, 0, 200)
+        && isStr(data.assetTags, 0, 200)
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashierShift(data) {
+      return data.keys().hasAll(['shiftDate', 'cashierName', 'openingFloat', 'cashDropsToSafe', 'expectedCloseCash', 'countedCloseCash', 'variance', 'currency', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['shiftDate', 'cashierName', 'openingFloat', 'cashDropsToSafe', 'expectedCloseCash', 'countedCloseCash', 'variance', 'currency', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.shiftDate, 4, 20)
+        && isStr(data.cashierName, 1, 80)
+        && data.openingFloat is number && data.openingFloat >= 0 && data.openingFloat <= 100000000
+        && data.cashDropsToSafe is number && data.cashDropsToSafe >= 0 && data.cashDropsToSafe <= 100000000
+        && data.expectedCloseCash is number && data.expectedCloseCash >= 0 && data.expectedCloseCash <= 100000000
+        && data.countedCloseCash is number && data.countedCloseCash >= 0 && data.countedCloseCash <= 100000000
+        && data.variance is number && data.variance >= -100000000 && data.variance <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && data.status in ['open', 'closed']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoyaltyAccount(data) {
+      return data.keys().hasAll(['customerName', 'customerPhone', 'subscriberId', 'pointsBalance', 'referralCount', 'creditValue', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerName', 'customerPhone', 'subscriberId', 'pointsBalance', 'referralCount', 'creditValue', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.customerName, 1, 100)
+        && isStr(data.customerPhone, 0, 32)
+        && isStr(data.subscriberId, 0, 48)
+        && data.pointsBalance is number && data.pointsBalance >= 0 && data.pointsBalance <= 10000000
+        && data.referralCount is number && data.referralCount >= 0 && data.referralCount <= 10000
+        && data.creditValue is number && data.creditValue >= 0 && data.creditValue <= 100000000
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDistributorCredit(data) {
+      return data.keys().hasAll(['creditNo', 'vendorName', 'claimType', 'assetTag', 'amount', 'currency', 'filedDate', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['creditNo', 'vendorName', 'claimType', 'assetTag', 'amount', 'currency', 'filedDate', 'status', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.creditNo, 2, 32)
+        && isStr(data.vendorName, 1, 100)
+        && data.claimType in ['doa', 'rma_swap', 'price_drop', 'shortage']
+        && isStr(data.assetTag, 0, 32)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.filedDate, 0, 20)
+        && data.status in ['pending', 'approved', 'credited', 'rejected']
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPettyCash(data) {
+      return data.keys().hasAll(['voucherNo', 'voucherDate', 'staffName', 'category', 'amount', 'currency', 'approved', 'notes', 'workspaceId', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['voucherNo', 'voucherDate', 'staffName', 'category', 'amount', 'currency', 'photoEvidenceUrl', 'approved', 'notes', 'workspaceId', 'createdBy', 'createdAt'])
+        && isStr(data.voucherNo, 2, 32)
+        && isStr(data.voucherDate, 4, 20)
+        && isStr(data.staffName, 1, 80)
+        && data.category in ['fuel', 'lunch', 'site_misc', 'courier', 'hardware', 'other']
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isOptStr(data, 'photoEvidenceUrl', 140000)
+        && data.approved is bool
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBandwidthCost(data) {
+      return data.keys().hasAll(['billingMonth', 'providerName', 'capacityMbps', 'monthlyCost', 'currency', 'popName', 'subscriberCount', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['billingMonth', 'providerName', 'capacityMbps', 'monthlyCost', 'currency', 'popName', 'subscriberCount', 'notes', 'workspaceId', 'createdBy', 'createdAt', 'updatedAt'])
+        && isStr(data.billingMonth, 4, 20)
+        && isStr(data.providerName, 1, 100)
+        && data.capacityMbps is number && data.capacityMbps >= 0 && data.capacityMbps <= 10000000
+        && data.monthlyCost is number && data.monthlyCost >= 0 && data.monthlyCost <= 100000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.popName, 0, 80)
+        && data.subscriberCount is number && data.subscriberCount >= 0 && data.subscriberCount <= 1000000
+        && isStr(data.notes, 0, 300)
+        && data.workspaceId == 'default'
+        && isStr(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffAttendance(data) {
+      return data.keys().hasAll(['staffName', 'shiftDate', 'checkInTime', 'vanLocationName', 'routeZone', 'status', 'notes', 'workspaceId', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['staffName', 'shiftDate', 'checkInTime', 'vanLocationName', 'routeZone', 'status', 'notes', 'workspaceId', 'actorUid', 'createdAt'])
+        && isStr(data.staffName, 1, 80)
+        && isStr(data.shiftDate, 4, 20)
+        && isStr(data.checkInTime, 1, 20)
+        && isStr(data.vanLocationName, 0, 80)
+        && isStr(data.routeZone, 0, 80)
+        && data.status in ['on_duty', 'field', 'off_duty']
+        && isStr(data.notes, 0, 240)
+        && data.workspaceId == 'default'
+        && isStr(data.actorUid, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFiscalSnapshot(data) {
+      return data.keys().hasAll(['fiscalLabel', 'periodStart', 'periodEnd', 'totalSkus', 'totalUnits', 'totalValuation', 'currency', 'notes', 'actorUid', 'actorName', 'workspaceId', 'createdAt'])
+        && data.keys().hasOnly(['fiscalLabel', 'periodStart', 'periodEnd', 'totalSkus', 'totalUnits', 'totalValuation', 'currency', 'notes', 'actorUid', 'actorName', 'workspaceId', 'createdAt'])
+        && isStr(data.fiscalLabel, 2, 64)
+        && isStr(data.periodStart, 4, 20)
+        && isStr(data.periodEnd, 4, 20)
+        && data.totalSkus is number && data.totalSkus >= 0 && data.totalSkus <= 1000000
+        && data.totalUnits is number && data.totalUnits >= 0 && data.totalUnits <= 10000000
+        && data.totalValuation is number && data.totalValuation >= 0 && data.totalValuation <= 10000000000
+        && data.currency in ['NPR', 'USD', 'EUR', 'GBP', 'SGD', 'INR']
+        && isStr(data.notes, 0, 400)
+        && isStr(data.actorUid, 1, 128)
+        && isStr(data.actorName, 1, 100)
+        && data.workspaceId == 'default'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // PII-isolated user profiles
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'staff' || isAdmin())
+        && (!('rolePreset' in incoming()) || isAdmin());
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'department', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'department', 'role', 'rolePreset', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Trusted Admin RBAC sentinels
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminRole(incoming())
+        && incoming().uid == adminId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // Physical locations / stockrooms
+    match /locations/{locationId} {
+      allow get: if isValidId(locationId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(locationId)
+        && isAdmin()
+        && isValidLocation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(locationId)
+        && isAdmin()
+        && isValidLocation(incoming())
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'type', 'address', 'lat', 'lng', 'minStockDefault', 'updatedAt']);
+      allow delete: if isValidId(locationId) && isAdmin();
+    }
+
+    // Core IT Asset records (no pricing fields)
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(assetId)
+        && isVerifiedUser()
+        && isValidAsset(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().status != 'retired' || isAdmin())
+        && existsAfter(/databases/$(database)/documents/locations/$(incoming().locationId));
+      allow update: if isValidId(assetId)
+        && isVerifiedUser()
+        && isValidAsset(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          // Admin full non-immutable edit
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'assetTag', 'qrPayload', 'name', 'category', 'manufacturer', 'model',
+            'serialNumber', 'secondarySerial', 'macAddress', 'gponSn', 'ponPort',
+            'subscriberId', 'subscriberName', 'subscriberPhone', 'unitType', 'cpeStage',
+            'manufactureDate', 'binAddress', 'ipAddress', 'vlanId', 'signalRxDbm',
+            'signalTxDbm', 'signalHistory', 'isSubContractor', 'subContractorName',
+            'accessoriesChecked', 'firmwareVersion', 'hwRevision', 'quarantined',
+            'quarantineReason', 'leadTimeDays', 'hsCode', 'dutyPct',
+            'disconnectedAtIso', 'unitsPerCarton', 'arcCount', 'calibrationDueDate',
+            'isSerialized', 'quantity', 'status', 'locationId',
+            'locationName', 'assignedTo', 'condition', 'warrantyEnd', 'expectedReturnDate',
+            'minStock', 'reservedFor', 'reservedUntil', 'isTradeIn', 'buybackCostNote',
+            'tradeInIdNote', 'photoEvidenceUrl', 'notes', 'lastAuditedAt', 'lastMovementAt',
+            'updatedAt'
+          ])) ||
+          // Staff operational movements & audit updates (cannot retire or alter master identity / reorder thresholds)
+          (existing().status != 'retired'
+            && incoming().status in ['available', 'assigned', 'in_transit', 'maintenance', 'missing']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'locationId', 'locationName', 'assignedTo', 'condition',
+              'expectedReturnDate', 'ponPort', 'subscriberId', 'subscriberName',
+              'subscriberPhone', 'cpeStage', 'binAddress', 'ipAddress', 'vlanId',
+              'signalRxDbm', 'signalTxDbm', 'signalHistory', 'isSubContractor',
+              'subContractorName', 'accessoriesChecked', 'firmwareVersion', 'hwRevision',
+              'quarantined', 'quarantineReason', 'disconnectedAtIso', 'arcCount',
+              'calibrationDueDate', 'reservedFor', 'reservedUntil',
+              'photoEvidenceUrl', 'notes', 'quantity', 'lastAuditedAt',
+              'lastMovementAt', 'updatedAt'
+            ])
+            && exists(/databases/$(database)/documents/locations/$(incoming().locationId)))
+        );
+      allow delete: if isValidId(assetId) && isAdmin();
+    }
+
+    // Strictly Admin-isolated pricing & vendor records
+    match /asset_financials/{assetId} {
+      allow get: if isValidId(assetId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(assetId)
+        && isAdmin()
+        && isValidAssetFinancial(incoming())
+        && incoming().assetId == assetId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/assets/$(assetId));
+      allow update: if isValidId(assetId)
+        && isAdmin()
+        && isValidAssetFinancial(incoming())
+        && incoming().assetId == existing().assetId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'unitCost', 'landedCostExtra', 'retailPrice', 'dealerPrice', 'corporatePrice',
+          'currency', 'vendor', 'poNumber', 'purchaseDate', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(assetId) && isAdmin();
+    }
+
+    // Immutable append-only audit & custody movements
+    match /movements/{movementId} {
+      allow get: if isValidId(movementId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(movementId)
+        && isVerifiedUser()
+        && isValidMovement(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().type in ['grn', 'issue', 'return', 'transfer', 'maintenance', 'audit'] || isAdmin())
+        && existsAfter(/databases/$(database)/documents/assets/$(incoming().assetId));
+      allow update, delete: if false;
+    }
+
+    // Staff adjustment, discrepancy & retirement tickets
+    match /adjustment_requests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (isAdmin() || existing().requestedBy == request.auth.uid);
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.requestedBy == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidAdjustmentRequest(incoming())
+        && incoming().requestedBy == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/assets/$(incoming().assetId));
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidAdjustmentRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().assetId == existing().assetId
+        && incoming().requestedBy == existing().requestedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt', 'reviewNote', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Physical cycle count audit sessions
+    match /audit_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(sessionId)
+        && isVerifiedUser()
+        && isValidAuditSession(incoming())
+        && incoming().startedBy == request.auth.uid
+        && incoming().status == 'in_progress'
+        && incoming().startedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/locations/$(incoming().locationId));
+      allow update: if isValidId(sessionId)
+        && isVerifiedUser()
+        && isValidAuditSession(incoming())
+        && incoming().startedBy == existing().startedBy
+        && incoming().startedAt == existing().startedAt
+        && incoming().locationId == existing().locationId
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status == 'in_progress' && (existing().startedBy == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'scannedCount', 'discrepancyCount', 'completedAt', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    // Seed sentinel
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId) && docId == 'seed' && isAdmin()
+        && isValidSeedSentinel(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // RMA & repair service tickets
+    match /service_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(ticketId)
+        && isVerifiedUser()
+        && isValidServiceTicket(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId)
+        && isVerifiedUser()
+        && isValidServiceTicket(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'distributorName', 'replacementTag', 'faultDescription',
+          'partsUsed', 'laborCharge', 'photoEvidenceUrl',
+          'loanerAssetId', 'loanerAssetTag', 'loanerReturned', 'tokenNo', 'updatedAt'
+        ]);
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // Reusable FTTH / PC / CCTV BOM bundle kits
+    match /bundle_kits/{kitId} {
+      allow get: if isValidId(kitId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(kitId)
+        && isVerifiedUser()
+        && isValidBundleKit(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(kitId)
+        && isAdmin()
+        && isValidBundleKit(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kitType', 'description', 'items', 'updatedAt']);
+      allow delete: if isValidId(kitId) && isAdmin();
+    }
+
+    // Admin-only quotations, proformas & supplier purchase orders
+    match /quotes/{orderId} {
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId)
+        && isAdmin()
+        && isValidCommercialOrder(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId)
+        && isAdmin()
+        && isValidCommercialOrder(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'partyName', 'partyPhone', 'currency', 'vatRate', 'subtotal', 'totalAmount',
+          'status', 'paymentMethod', 'paidAmount', 'freightCostTotal', 'customsDocRef',
+          'batchGroup', 'notes', 'items', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Fiber splice joint closures & splitter box logs
+    match /splice_logs/{spliceId} {
+      allow get: if isValidId(spliceId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(spliceId)
+        && isVerifiedUser()
+        && isValidSpliceLog(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(spliceId)
+        && isVerifiedUser()
+        && isValidSpliceLog(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'closureCode', 'locationName', 'splitterRatio', 'coreColors', 'ponPort',
+          'lossDbm', 'lat', 'lng', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(spliceId) && isAdmin();
+    }
+
+    // Preventive maintenance scheduler (POP / UPS / Generator / AC / Tower)
+    match /maintenance_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(taskId)
+        && isVerifiedUser()
+        && isValidMaintenanceTask(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId)
+        && isVerifiedUser()
+        && isValidMaintenanceTask(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'siteName', 'taskType', 'intervalDays', 'nextDueDate',
+          'lastDoneDate', 'assignee', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    // Technician daily shift cash & material settlements
+    match /tech_settlements/{settlementId} {
+      allow get: if isValidId(settlementId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(settlementId)
+        && isVerifiedUser()
+        && isValidTechSettlement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settlementId)
+        && isVerifiedUser()
+        && isValidTechSettlement(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().createdBy == request.auth.uid && existing().status == 'open' && incoming().status == 'open'))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ontsIssued', 'ontsReturned', 'fiberMetersUsed', 'cashCollected', 'status', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(settlementId) && isAdmin();
+    }
+
+    // Admin-only customer credit/udharo due ledger & EMI schedules
+    match /credit_ledger/{entryId} {
+      allow get: if isValidId(entryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(entryId)
+        && isAdmin()
+        && isValidCreditLedgerEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId)
+        && isAdmin()
+        && isValidCreditLedgerEntry(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'partyName', 'partyPhone', 'totalAmount', 'paidAmount', 'dueDate',
+          'monthsTotal', 'monthsPaid', 'status', 'payments', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // Admin-only daily counter cashbook
+    match /cashbook_entries/{entryId} {
+      allow get: if isValidId(entryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(entryId)
+        && isAdmin()
+        && isValidCashbookEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // Annual Maintenance Contracts (AMC)
+    match /amc_contracts/{amcId} {
+      allow get: if isValidId(amcId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(amcId)
+        && isAdmin()
+        && isValidAmcContract(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(amcId)
+        && isVerifiedUser()
+        && isValidAmcContract(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'clientName', 'clientPhone', 'coveredSerials', 'startDate', 'renewalDate',
+            'visitsIncluded', 'visitsUsed', 'contractValue', 'status', 'notes', 'updatedAt'
+          ])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['visitsUsed', 'notes', 'updatedAt'])
+        );
+      allow delete: if isValidId(amcId) && isAdmin();
+    }
+
+    // Per-location min/max reorder thresholds
+    match /location_thresholds/{thresholdId} {
+      allow get: if isValidId(thresholdId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create, update: if isValidId(thresholdId)
+        && isAdmin()
+        && isValidLocationThreshold(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(thresholdId) && isAdmin();
+    }
+
+    // --- Batch 3 Collection Rules ---
+
+    // Public read-only warranty lookup (SINGLE-DOC GET ONLY, NO LIST, ZERO PII)
+    match /public_warranty/{code} {
+      allow get: if isValidId(code);
+      allow list: if false;
+      allow create, update: if isValidId(code)
+        && isVerifiedUser()
+        && isValidPublicWarranty(incoming())
+        && incoming().code == code
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(code) && isAdmin();
+    }
+
+    // Fiber core continuity / ODF patch-panel map
+    match /fiber_patches/{patchId} {
+      allow get: if isValidId(patchId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(patchId)
+        && isVerifiedUser()
+        && isValidFiberPatch(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(patchId)
+        && isVerifiedUser()
+        && isValidFiberPatch(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'odfRack', 'portLabel', 'feederCore', 'coreColor', 'dbBox', 'ponPort', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(patchId) && isAdmin();
+    }
+
+    // Pole & route cut sheets
+    match /route_cut_sheets/{sheetId} {
+      allow get: if isValidId(sheetId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(sheetId)
+        && isVerifiedUser()
+        && isValidRouteCutSheet(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sheetId)
+        && isVerifiedUser()
+        && isValidRouteCutSheet(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'subscriberId', 'subscriberName', 'techName', 'splitterBox', 'estMeters', 'poleIds', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sheetId) && isAdmin();
+    }
+
+    // SLA outage timer & downtime logs
+    match /outage_incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(incidentId)
+        && isVerifiedUser()
+        && isValidOutageIncident(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(incidentId)
+        && isVerifiedUser()
+        && isValidOutageIncident(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'restoredAtIso', 'downtimeMinutes', 'breached', 'severity', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(incidentId) && isAdmin();
+    }
+
+    // Promo / cashback / serial-bound coupons (verified read, admin write)
+    match /promo_coupons/{couponId} {
+      allow get: if isValidId(couponId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(couponId)
+        && isAdmin()
+        && isValidPromoCoupon(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(couponId)
+        && isAdmin()
+        && isValidPromoCoupon(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'discountPct', 'flatAmount', 'marginFloorPct', 'categoryScope',
+          'boundSerial', 'expiresAt', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(couponId) && isAdmin();
+    }
+
+    // Layaway / advance booking deposits
+    match /layaway_bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(bookingId)
+        && isVerifiedUser()
+        && isValidLayawayBooking(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookingId)
+        && isVerifiedUser()
+        && isValidLayawayBooking(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'advancePaid', 'expiresAt', 'status', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    // Damaged-in-transit courier claims
+    match /courier_claims/{claimId} {
+      allow get: if isValidId(claimId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(claimId)
+        && isVerifiedUser()
+        && isValidCourierClaim(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(claimId)
+        && isVerifiedUser()
+        && isValidCourierClaim(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'claimAmount', 'photoEvidenceUrl', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(claimId) && isAdmin();
+    }
+
+    // Admin-only vendor RFQ comparisons
+    match /vendor_rfqs/{rfqId} {
+      allow get: if isValidId(rfqId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(rfqId)
+        && isAdmin()
+        && isValidVendorRfq(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rfqId)
+        && isAdmin()
+        && isValidVendorRfq(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'qty', 'quotes', 'winnerVendor', 'status', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(rfqId) && isAdmin();
+    }
+
+    // Recurring billing & subscription renewals (verified read, admin write)
+    match /subscriptions/{subId} {
+      allow get: if isValidId(subId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(subId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(subId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'vendor', 'subType', 'assignedTo', 'renewalDate', 'costAmount',
+          'billingCycle', 'status', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(subId) && isAdmin();
+    }
+
+    // Multi-company / branch tax entities (verified read, admin write)
+    match /tax_entities/{entityId} {
+      allow get: if isValidId(entityId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(entityId)
+        && isAdmin()
+        && isValidTaxEntity(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(entityId)
+        && isAdmin()
+        && isValidTaxEntity(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortCode', 'vatPanNo', 'invoicePrefix', 'address', 'phone', 'isDefault', 'updatedAt'
+        ]);
+      allow delete: if isValidId(entityId) && isAdmin();
+    }
+
+    // Immutable before/after change-history diff log (admin read only)
+    match /change_diffs/{diffId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(diffId)
+        && isVerifiedUser()
+        && isValidChangeDiff(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- Batch 4 Collection Rules ---
+
+    match /pole_leases/{leaseId} {
+      allow get: if isValidId(leaseId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(leaseId) && isVerifiedUser() && isValidPoleLease(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(leaseId) && isVerifiedUser() && isValidPoleLease(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['poleCount', 'annualRent', 'dueDate', 'status', 'feederRoute', 'notes', 'updatedAt']);
+      allow delete: if isValidId(leaseId) && isAdmin();
+    }
+
+    match /tower_inspections/{inspId} {
+      allow get: if isValidId(inspId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(inspId) && isVerifiedUser() && isValidTowerInspection(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(inspId) && isVerifiedUser() && isValidTowerInspection(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['mastTiltOk', 'guyWireOk', 'earthResistanceOhm', 'lightningArrestorOk', 'nextDueDate', 'notes', 'updatedAt']);
+      allow delete: if isValidId(inspId) && isAdmin();
+    }
+
+    match /ups_runtime_logs/{logId} {
+      allow get: if isValidId(logId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(logId) && isVerifiedUser() && isValidUpsRuntimeLog(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /fiber_remnants/{remId} {
+      allow get: if isValidId(remId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(remId) && isVerifiedUser() && isValidFiberRemnant(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(remId) && isVerifiedUser() && isValidFiberRemnant(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['metersLeft', 'locationName', 'status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(remId) && isAdmin();
+    }
+
+    match /customer_specs/{specId} {
+      allow get: if isValidId(specId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(specId) && isVerifiedUser() && isValidCustomerSpec(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(specId) && isVerifiedUser() && isValidCustomerSpec(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['specSummary', 'upgradeHint', 'assetTags', 'notes', 'updatedAt']);
+      allow delete: if isValidId(specId) && isAdmin();
+    }
+
+    match /cashier_shifts/{shiftId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(shiftId) && isAdmin() && isValidCashierShift(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(shiftId) && isAdmin() && isValidCashierShift(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['cashDropsToSafe', 'expectedCloseCash', 'countedCloseCash', 'variance', 'status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(shiftId) && isAdmin();
+    }
+
+    match /loyalty_accounts/{accId} {
+      allow get: if isValidId(accId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(accId) && isVerifiedUser() && isValidLoyaltyAccount(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(accId) && isVerifiedUser() && isValidLoyaltyAccount(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['pointsBalance', 'referralCount', 'creditValue', 'notes', 'updatedAt']);
+      allow delete: if isValidId(accId) && isAdmin();
+    }
+
+    match /distributor_credits/{creditId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(creditId) && isAdmin() && isValidDistributorCredit(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(creditId) && isAdmin() && isValidDistributorCredit(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(creditId) && isAdmin();
+    }
+
+    match /petty_cash/{voucherId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(voucherId) && isAdmin() && isValidPettyCash(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(voucherId) && isAdmin() && isValidPettyCash(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().diff(existing()).affectedKeys().hasOnly(['approved', 'notes']);
+      allow delete: if isValidId(voucherId) && isAdmin();
+    }
+
+    match /bandwidth_costs/{bwId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(bwId) && isAdmin() && isValidBandwidthCost(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(bwId) && isAdmin() && isValidBandwidthCost(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['capacityMbps', 'monthlyCost', 'subscriberCount', 'notes', 'updatedAt']);
+      allow delete: if isValidId(bwId) && isAdmin();
+    }
+
+    match /staff_attendance/{attId} {
+      allow get: if isValidId(attId) && isVerifiedUser() && existing().workspaceId == 'default';
+      allow list: if isVerifiedUser() && resource.data.workspaceId == 'default';
+      allow create: if isValidId(attId) && isVerifiedUser() && isValidStaffAttendance(incoming()) && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(attId) && isAdmin() && isValidStaffAttendance(incoming()) && incoming().actorUid == existing().actorUid && incoming().createdAt == existing().createdAt && incoming().workspaceId == existing().workspaceId && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes']);
+      allow delete: if isValidId(attId) && isAdmin();
+    }
+
+    // Immutable fiscal-year stock valuation freeze snapshots (admin-only)
+    match /fiscal_snapshots/{snapId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(snapId) && isAdmin() && isValidFiscalSnapshot(incoming()) && incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

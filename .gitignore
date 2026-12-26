@@ -1,0 +1,19 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Internal AI Studio / local tooling artifacts
+.aistudio/
+.gmp_cache/
+firebase-applet-config.json

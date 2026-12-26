@@ -1,0 +1,541 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated PII and role indicator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "department": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["staff", "admin"] },
+        "rolePreset": { "type": "string", "enum": ["owner", "storekeeper", "tech", "sales", "accountant"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted RBAC sentinel document granting admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "grantedAt"]
+    },
+    "Location": {
+      "title": "Location",
+      "description": "Physical depot, office, server closet, or lab storing IT assets.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Z0-9\\-]+$" },
+        "type": { "type": "string", "enum": ["warehouse", "office", "lab", "closet", "remote", "van", "pop"] },
+        "address": { "type": "string", "maxLength": 160 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "minStockDefault": { "type": "number" },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "type", "address", "workspaceId", "createdAt", "updatedAt"]
+    },
+    "Asset": {
+      "title": "Asset",
+      "description": "IT or equipment asset record without pricing fields (costs isolated in asset_financials).",
+      "type": "object",
+      "properties": {
+        "assetTag": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "qrPayload": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["laptop", "monitor", "network", "peripheral", "accessory", "tool", "fiber", "cpe", "ups", "other"] },
+        "manufacturer": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 80 },
+        "serialNumber": { "type": "string", "maxLength": 64 },
+        "secondarySerial": { "type": "string", "maxLength": 64 },
+        "macAddress": { "type": "string", "maxLength": 32 },
+        "gponSn": { "type": "string", "maxLength": 40 },
+        "ponPort": { "type": "string", "maxLength": 48 },
+        "subscriberId": { "type": "string", "maxLength": 48 },
+        "subscriberName": { "type": "string", "maxLength": 80 },
+        "subscriberPhone": { "type": "string", "maxLength": 32 },
+        "unitType": { "type": "string", "enum": ["pcs", "meters", "box", "roll"] },
+        "cpeStage": { "type": "string", "enum": ["new", "deployed", "needs_testing", "refurbished", "scrap"] },
+        "manufactureDate": { "type": "string", "maxLength": 20 },
+        "isSerialized": { "type": "boolean" },
+        "quantity": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "assigned", "in_transit", "maintenance", "retired", "missing"] },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedTo": { "type": "string", "maxLength": 80 },
+        "condition": { "type": "string", "enum": ["new", "good", "fair", "damaged"] },
+        "warrantyEnd": { "type": "string", "maxLength": 20 },
+        "expectedReturnDate": { "type": "string", "maxLength": 20 },
+        "minStock": { "type": "number" },
+        "reservedFor": { "type": "string", "maxLength": 80 },
+        "reservedUntil": { "type": "string", "maxLength": 20 },
+        "isTradeIn": { "type": "boolean" },
+        "buybackCostNote": { "type": "string", "maxLength": 48 },
+        "tradeInIdNote": { "type": "string", "maxLength": 80 },
+        "photoEvidenceUrl": { "type": "string", "maxLength": 140000 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastAuditedAt": { "type": "string", "format": "date-time" },
+        "lastMovementAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "assetTag", "qrPayload", "name", "category", "manufacturer", "model",
+        "serialNumber", "isSerialized", "quantity", "status", "locationId",
+        "locationName", "assignedTo", "condition", "warrantyEnd", "notes",
+        "workspaceId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "AssetFinancial": {
+      "title": "AssetFinancial",
+      "description": "Admin-isolated hardware cost, tiered pricing, vendor, and purchase order record.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitCost": { "type": "number" },
+        "landedCostExtra": { "type": "number" },
+        "retailPrice": { "type": "number" },
+        "dealerPrice": { "type": "number" },
+        "corporatePrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NPR", "USD", "EUR", "GBP", "SGD", "INR"] },
+        "vendor": { "type": "string", "maxLength": 80 },
+        "poNumber": { "type": "string", "maxLength": 48 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "unitCost", "currency", "vendor", "poNumber", "purchaseDate", "updatedBy", "updatedAt"]
+    },
+    "Movement": {
+      "title": "Movement",
+      "description": "Immutable append-only stock movement, transfer, audit, or custody log.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "type": { "type": "string", "enum": ["grn", "issue", "return", "transfer", "maintenance", "audit", "adjustment", "retire"] },
+        "quantityDelta": { "type": "number" },
+        "fromLocationId": { "type": "string", "maxLength": 128 },
+        "fromLocationName": { "type": "string", "maxLength": 80 },
+        "toLocationId": { "type": "string", "maxLength": 128 },
+        "toLocationName": { "type": "string", "maxLength": 80 },
+        "custodianName": { "type": "string", "maxLength": 80 },
+        "referenceNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "serialNumber": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "assetId", "assetTag", "type", "quantityDelta", "fromLocationId", "fromLocationName",
+        "toLocationId", "toLocationName", "custodianName", "referenceNo", "serialNumber",
+        "notes", "batchId", "workspaceId", "actorUid", "actorName", "createdAt"
+      ]
+    },
+    "AdjustmentRequest": {
+      "title": "AdjustmentRequest",
+      "description": "Staff-submitted stock adjustment, discrepancy, or retirement ticket requiring admin approval.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "requestType": { "type": "string", "enum": ["quantity_adjustment", "discrepancy", "retire_asset"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "proposedQtyDelta": { "type": "number" },
+        "proposedStatus": { "type": "string", "enum": ["unchanged", "available", "missing", "maintenance", "retired"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "assetId", "assetTag", "requestType", "reason", "proposedQtyDelta",
+        "proposedStatus", "status", "requestedBy", "requestedByName",
+        "reviewNote", "workspaceId", "createdAt", "updatedAt"
+      ]
+    },
+    "AuditSession": {
+      "title": "AuditSession",
+      "description": "Batch physical cycle count session scoped to a depot location.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] },
+        "expectedCount": { "type": "number" },
+        "scannedCount": { "type": "number" },
+        "discrepancyCount": { "type": "number" },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "startedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "startedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "locationId", "locationName", "status", "expectedCount",
+        "scannedCount", "discrepancyCount", "workspaceId", "startedBy",
+        "startedByName", "startedAt", "updatedAt"
+      ]
+    },
+    "SeedSentinel": {
+      "title": "SeedSentinel",
+      "description": "Tracks one-time demo inventory seeding status.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    },
+    "ServiceTicket": {
+      "title": "ServiceTicket",
+      "description": "RMA, warranty repair, and device swap ticket.",
+      "type": "object",
+      "properties": {
+        "ticketNo": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "assetName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerName": { "type": "string", "maxLength": 80 },
+        "customerPhone": { "type": "string", "maxLength": 32 },
+        "subscriberId": { "type": "string", "maxLength": 48 },
+        "faultDescription": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "distributorName": { "type": "string", "maxLength": 80 },
+        "replacementTag": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["received", "sent_to_distributor", "repaired", "replaced", "returned"] },
+        "underWarranty": { "type": "boolean" },
+        "partsUsed": { "type": "array", "maxItems": 20 },
+        "laborCharge": { "type": "number" },
+        "photoEvidenceUrl": { "type": "string", "maxLength": 140000 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ticketNo", "assetId", "assetTag", "assetName", "customerName", "customerPhone",
+        "subscriberId", "faultDescription", "distributorName", "replacementTag", "status",
+        "underWarranty", "workspaceId", "createdBy", "createdByName", "createdAt", "updatedAt"
+      ]
+    },
+    "BundleKit": {
+      "title": "BundleKit",
+      "description": "Reusable FTTH install kit or PC/CCTV combo BOM bundle.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "kitType": { "type": "string", "enum": ["ftth_install", "pc_build", "cctv_pack", "other"] },
+        "description": { "type": "string", "maxLength": 240 },
+        "items": { "type": "array", "maxItems": 30 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "kitType", "description", "items", "workspaceId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CommercialOrder": {
+      "title": "CommercialOrder",
+      "description": "Admin-only sales quotation/proforma or supplier purchase order.",
+      "type": "object",
+      "properties": {
+        "docNo": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "docType": { "type": "string", "enum": ["quote", "po"] },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "partyPhone": { "type": "string", "maxLength": 32 },
+        "currency": { "type": "string", "enum": ["NPR", "USD", "EUR", "GBP", "SGD", "INR"] },
+        "vatRate": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "approved", "dispatched", "received", "cancelled"] },
+        "paymentMethod": { "type": "string", "enum": ["cash", "esewa_khalti", "bank", "credit"] },
+        "paidAmount": { "type": "number" },
+        "freightCostTotal": { "type": "number" },
+        "customsDocRef": { "type": "string", "maxLength": 120 },
+        "batchGroup": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "items": { "type": "array", "maxItems": 40 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "docNo", "docType", "partyName", "partyPhone", "currency", "vatRate",
+        "subtotal", "totalAmount", "status", "notes", "items", "workspaceId",
+        "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "SpliceLog": {
+      "title": "SpliceLog",
+      "description": "Fiber splice joint closure and splitter box log.",
+      "type": "object",
+      "properties": {
+        "closureCode": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "splitterRatio": { "type": "string", "enum": ["1:4", "1:8", "1:16", "1:32", "none"] },
+        "coreColors": { "type": "string", "maxLength": 160 },
+        "ponPort": { "type": "string", "maxLength": 48 },
+        "lossDbm": { "type": "number" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "closureCode", "locationName", "splitterRatio", "coreColors", "ponPort",
+        "lossDbm", "notes", "workspaceId", "createdBy", "createdByName", "createdAt", "updatedAt"
+      ]
+    },
+    "MaintenanceTask": {
+      "title": "MaintenanceTask",
+      "description": "Preventive maintenance reminder for POP, UPS, generator, tower, or AC.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "taskType": { "type": "string", "enum": ["generator_fuel", "battery_load", "tower_tightening", "ac_filter", "ups_check", "other"] },
+        "intervalDays": { "type": "number" },
+        "nextDueDate": { "type": "string", "maxLength": 20 },
+        "lastDoneDate": { "type": "string", "maxLength": 20 },
+        "assignee": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "siteName", "taskType", "intervalDays", "nextDueDate",
+        "lastDoneDate", "assignee", "notes", "workspaceId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "TechSettlement": {
+      "title": "TechSettlement",
+      "description": "Technician daily shift reconciliation for materials and cash collected.",
+      "type": "object",
+      "properties": {
+        "techName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shiftDate": { "type": "string", "maxLength": 20 },
+        "ontsIssued": { "type": "number" },
+        "ontsReturned": { "type": "number" },
+        "fiberMetersUsed": { "type": "number" },
+        "cashCollected": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NPR", "USD", "EUR", "GBP", "SGD", "INR"] },
+        "status": { "type": "string", "enum": ["open", "settled"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "techName", "shiftDate", "ontsIssued", "ontsReturned", "fiberMetersUsed",
+        "cashCollected", "currency", "status", "notes", "workspaceId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "CreditLedgerEntry": {
+      "title": "CreditLedgerEntry",
+      "description": "Admin-only customer credit/udharo due ledger or EMI installment plan.",
+      "type": "object",
+      "properties": {
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "partyPhone": { "type": "string", "maxLength": 32 },
+        "kind": { "type": "string", "enum": ["udharo", "emi"] },
+        "referenceNo": { "type": "string", "maxLength": 48 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NPR", "USD", "EUR", "GBP", "SGD", "INR"] },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "monthsTotal": { "type": "number" },
+        "monthsPaid": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "partial", "paid"] },
+        "payments": { "type": "array", "maxItems": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "partyName", "partyPhone", "kind", "referenceNo", "totalAmount", "paidAmount",
+        "currency", "dueDate", "status", "payments", "notes", "workspaceId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "CashbookEntry": {
+      "title": "CashbookEntry",
+      "description": "Admin-only daily counter cashbook entry (cash, eSewa/Khalti, bank, credit).",
+      "type": "object",
+      "properties": {
+        "entryDate": { "type": "string", "maxLength": 20 },
+        "direction": { "type": "string", "enum": ["in", "out"] },
+        "method": { "type": "string", "enum": ["cash", "esewa_khalti", "bank", "credit"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NPR", "USD", "EUR", "GBP", "SGD", "INR"] },
+        "category": { "type": "string", "maxLength": 64 },
+        "referenceNo": { "type": "string", "maxLength": 48 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "entryDate", "direction", "method", "amount", "currency", "category",
+        "referenceNo", "notes", "workspaceId", "createdBy", "createdAt"
+      ]
+    },
+    "AmcContract": {
+      "title": "AmcContract",
+      "description": "Annual Maintenance Contract tracking covered devices, renewals, and visit counts.",
+      "type": "object",
+      "properties": {
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "clientPhone": { "type": "string", "maxLength": 32 },
+        "coveredSerials": { "type": "array", "maxItems": 40 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "renewalDate": { "type": "string", "maxLength": 20 },
+        "visitsIncluded": { "type": "number" },
+        "visitsUsed": { "type": "number" },
+        "contractValue": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "expiring", "expired"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientName", "clientPhone", "coveredSerials", "startDate", "renewalDate",
+        "visitsIncluded", "visitsUsed", "status", "notes", "workspaceId", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "LocationThreshold": {
+      "title": "LocationThreshold",
+      "description": "Per-location automated min/max reorder stock levels for an asset.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetTag": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "minQty": { "type": "number" },
+        "maxQty": { "type": "number" },
+        "workspaceId": { "type": "string", "enum": ["default"] },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "assetId", "assetTag", "locationId", "locationName", "minQty", "maxQty",
+        "workspaceId", "updatedBy", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile records with PII restricted to owner or admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted RBAC sentinel records granting admin permissions."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/Location" },
+      "description": "Warehouses, IT stockrooms, labs, and offices."
+    },
+    "/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/Asset" },
+      "description": "Active IT and equipment inventory ledger without pricing fields."
+    },
+    "/asset_financials/{assetId}": {
+      "schema": { "$ref": "#/entities/AssetFinancial" },
+      "description": "Admin-only unit costs, vendors, and purchase order references."
+    },
+    "/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/Movement" },
+      "description": "Immutable append-only stock movement and custody history."
+    },
+    "/adjustment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdjustmentRequest" },
+      "description": "Staff adjustment, discrepancy, and retirement approval tickets."
+    },
+    "/audit_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AuditSession" },
+      "description": "Physical cycle count batch audit sessions."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedSentinel" },
+      "description": "Application metadata sentinel documents (seed status)."
+    },
+    "/service_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/ServiceTicket" },
+      "description": "RMA, repair, and warranty service tickets."
+    },
+    "/bundle_kits/{kitId}": {
+      "schema": { "$ref": "#/entities/BundleKit" },
+      "description": "Reusable FTTH install kits and PC/CCTV BOM bundles."
+    },
+    "/quotes/{orderId}": {
+      "schema": { "$ref": "#/entities/CommercialOrder" },
+      "description": "Admin-only sales quotations/proformas and supplier purchase orders."
+    },
+    "/splice_logs/{spliceId}": {
+      "schema": { "$ref": "#/entities/SpliceLog" },
+      "description": "Fiber splice joint closures and splitter logs."
+    },
+    "/maintenance_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/MaintenanceTask" },
+      "description": "POP, UPS, generator, tower, and AC preventive maintenance tasks."
+    },
+    "/tech_settlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/TechSettlement" },
+      "description": "Technician daily material and cash settlement logs."
+    },
+    "/credit_ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/CreditLedgerEntry" },
+      "description": "Admin-only customer credit/udharo and EMI installment schedules."
+    },
+    "/cashbook_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/CashbookEntry" },
+      "description": "Admin-only daily counter cashbook entries."
+    },
+    "/amc_contracts/{amcId}": {
+      "schema": { "$ref": "#/entities/AmcContract" },
+      "description": "Annual Maintenance Contracts with visit tracking."
+    },
+    "/location_thresholds/{thresholdId}": {
+      "schema": { "$ref": "#/entities/LocationThreshold" },
+      "description": "Per-location min/max reorder stock levels."
+    }
+  }
+}

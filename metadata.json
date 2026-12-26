@@ -1,0 +1,6 @@
+{
+  "name": "TagLedger",
+  "description": "Mobile-first QR IT asset tracking system with real-time cloud sync, offline queuing, thermal QR labels, printable handover slips, and role-based admin controls.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
